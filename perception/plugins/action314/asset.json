@@ -1,9 +1,14 @@
 {
-  "version": "v44d",
+  "version": "v50",
   "base_urls": [
-    "http://172.28.4.81:34567/i-liukejun/models/action314/v44d"
+    "http://172.28.4.81:34567/i-liukejun/models/action314/v50"
   ],
   "files": {
+    "clip.onnx": {
+      "sha256": "d3a11bbc4fa5902e536cf0fd9311722dd1a0132a30c82730d0349b135ae0d0a8",
+      "size": 18233393,
+      "lazy": true
+    },
     "pose.onnx": {
       "sha256": "6ffc92866aaaf4424a0fb3b3eda9e6e4dd81a9fb5d2a0911109eb998ae1e9f61",
       "size": 83678578,
@@ -19,12 +24,17 @@
       "lazy": true
     },
     "runtime.json": {
-      "sha256": "58498ad8041047da5a7927fe0b6c880aec78d9ea79d7e712d342accc3f94e83c",
-      "size": 23271
+      "sha256": "2a532315e81d8dfaa3cbf8ac4af0a8bbc3b776b6234e6b5eae32115dfa06a1b0",
+      "size": 23605
     },
     "skel2.onnx": {
       "sha256": "1072b164bf5798de9f991d84e0cfa85e9883325528e9db2959ebe77ca765adb4",
       "size": 11538136,
+      "lazy": true
+    },
+    "trt/10.4.0/clip.plan": {
+      "sha256": "99875767a97571b9fca807c7d9a4e49c0ae25802689ad4e40965c0e92481d419",
+      "size": 21568252,
       "lazy": true
     },
     "trt/10.4.0/pose.plan": {

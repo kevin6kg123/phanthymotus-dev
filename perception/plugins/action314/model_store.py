@@ -5,10 +5,13 @@ from the first reachable base URL (default: the internal JuiceFS HTTP mirror), v
 host-shared cache under /dev/shm so that the ten instances on one Jetson download once (flock).
 ACTION314_MODEL_DIR may point at a pre-provisioned directory; ACTION314_MODEL_URLS overrides the base URLs.
 """
-import fcntl, hashlib, json, os, threading, time, urllib.request
+import fcntl, hashlib, json, logging, os, threading, time, urllib.request
 from pathlib import Path
 
 _LOCK = threading.Lock()
+_log = logging.getLogger(__name__)
+PRIVATE = os.environ.get('ACTION314_ISOLATED', '1') == '1' and os.environ.get('ACTION314_PRIVATE_DOWNLOAD', '1') == '1'
+_DEFAULT_CACHE = '/tmp/action314_models' if PRIVATE else '/dev/shm/action314_models'  # v50i: private per-instance copy
 HERE = Path(__file__).resolve().parent
 _VERIFIED = {}
 
@@ -34,7 +37,7 @@ def _ok(path, sha):
 
 def _cache_root(s):
     tag = hashlib.sha256(json.dumps(s['files'], sort_keys=True).encode()).hexdigest()[:12]
-    d = Path(os.environ.get('ACTION314_MODEL_CACHE', '/dev/shm/action314_models')) / tag
+    d = Path(os.environ.get('ACTION314_MODEL_CACHE', _DEFAULT_CACHE)) / tag
     d.mkdir(parents=True, exist_ok=True)
     try: os.chmod(d.parent, 0o777); os.chmod(d, 0o777)
     except OSError: pass
@@ -102,7 +105,7 @@ def ensure_files(names=None, log=None):
     if os.environ.get('ACTION314_MODEL_DIR'):
         root = Path(os.environ['ACTION314_MODEL_DIR']).resolve()
         if all(_ok(root / n, files[n]['sha256']) for n in names): return root
-    root = _cache_root(s)
+    root = _cache_root(s); t_all = time.time()
     with _LOCK:
         if all(_ok(root / n, files[n]['sha256']) for n in names): return root
         with open(root / '.lock', 'a+') as lk:
@@ -115,8 +118,10 @@ def ensure_files(names=None, log=None):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 try: os.chmod(dest.parent, 0o777)
                 except OSError: pass
-                msg = _fetch(n, files[n]['sha256'], files[n]['size'], dest, s)
+                t_f = time.time(); msg = _fetch(n, files[n]['sha256'], files[n]['size'], dest, s)
+                _log.warning('[action314][DL] pid=%d private=%s %s -> %s', os.getpid(), PRIVATE, n, msg)
                 if log: log('downloaded ' + msg)
+    if time.time() - t_all > 0.5: _log.warning('[action314][DL] pid=%d ensure %s done in %.1fs (root %s)', os.getpid(), names, time.time() - t_all, root)
     return root
 
 

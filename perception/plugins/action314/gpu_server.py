@@ -76,6 +76,7 @@ FRAME_BYTES = SIZE * SIZE * 3
 MAX_BATCH = int(os.environ.get('ACTION314_GPU_MAX_BATCH', '2' if os.environ.get('ACTION314_ISOLATED', '1') == '1' else '8'))
 DEFER = os.environ.get('ACTION314_DEFER_BUILD', '1') == '1'   # serve pose + shipped engines first, build the rest in the background
 MIN_BUILD_MB = int(os.environ.get('ACTION314_TRT_MIN_MB', '900'))
+SHARED_ACT = os.environ.get('ACTION314_SHARED_ACT', '1' if ISOLATED else '0') == '1'  # v50b
 DEFER_FETCH = set(filter(None, os.environ.get('ACTION314_DEFER_FETCH', '' if ISOLATED else 'clip').split(',')))  # v50: isolated loads the small image-text engine at start-up
 
 
@@ -176,11 +177,30 @@ class Server:
 
     def _load(self, p):
         e = self._engine_cls(p); shp = tuple(int(v) for v in e.input_shape)
+        if SHARED_ACT:
+            try: self._share_act(e)
+            except Exception as ex: log.warning('[action314] shared activation buffer unavailable: %s', str(ex)[:200])
         e.infer(np.zeros(shp, np.float32)); return (e, shp)
 
+    def _share_act(self, e):
+        """v50b: all extra engines execute under extra_lock, so they can use one device activation buffer of the largest size."""
+        import tensorrt as trt
+        need = int(e._engine.device_memory_size_v2); buf = getattr(self, '_act', None)
+        if buf is None or need > buf[1]:
+            ptr = e._cuda.malloc(need); old = buf; self._act = buf = (ptr, need, e._cuda)
+            for ent in getattr(self, 'extra', []):
+                if ent is not None: ent[0]._context.set_device_memory(ptr, need)
+            if old is not None:
+                try: old[2].free(old[0])
+                except Exception: pass
+        e._context = None
+        e._context = e._engine.create_execution_context(trt.ExecutionContextAllocationStrategy.USER_MANAGED)
+        e._context.set_device_memory(buf[0], buf[1])
+        log.warning('[action314][MEM] shared activation buffer %.1f MB (engine needs %.1f MB)', buf[1] / 1e6, need / 1e6)
+
     def add_extra(self, idx, p):
-        ent = self._load(p)
-        with self.extra_lock: self.extra[idx] = ent
+        with self.extra_lock:
+            ent = self._load(p); self.extra[idx] = ent
 
     def _accept(self):
         while True:

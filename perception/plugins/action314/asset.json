@@ -1,7 +1,7 @@
 {
-  "version": "v50e",
+  "version": "v50f",
   "base_urls": [
-    "http://172.28.4.81:34567/i-liukejun/models/action314/v50e"
+    "http://172.28.4.81:34567/i-liukejun/models/action314/v50f"
   ],
   "files": {
     "clip.onnx": {
@@ -24,7 +24,7 @@
       "lazy": true
     },
     "runtime.json": {
-      "sha256": "2a532315e81d8dfaa3cbf8ac4af0a8bbc3b776b6234e6b5eae32115dfa06a1b0",
+      "sha256": "9d4f4c71eec8eae32f2562cd58551ac6d4c056b5f97a643f3a2c94cdc3034141",
       "size": 23605
     },
     "skel2.onnx": {

@@ -2,8 +2,9 @@
 
 Every file listed in asset.json (ONNX models, runtime.json, TensorRT engines per TensorRT version) is fetched
 from the first reachable base URL (default: the internal JuiceFS HTTP mirror) and verified by SHA256.
-Default (isolated): each instance downloads into its own container-private cache (/tmp/action314_models); nothing
-is shared between instances. ACTION314_MODEL_DIR may point at a pre-provisioned directory;
+Default: the read-only files are downloaded once per host into a download cache (/dev/shm/action314_models, flock),
+like a shared /models download dir; each instance then loads and runs its own engines (nothing else is shared).
+ACTION314_PRIVATE_DOWNLOAD=1: each instance downloads its own copy into its container /tmp. ACTION314_MODEL_DIR may point at a pre-provisioned directory;
 ACTION314_MODEL_URLS overrides the base URLs.
 """
 import fcntl, hashlib, json, logging, os, threading, time, urllib.request
@@ -11,7 +12,7 @@ from pathlib import Path
 
 _LOCK = threading.Lock()
 _log = logging.getLogger(__name__)
-PRIVATE = os.environ.get('ACTION314_ISOLATED', '1') == '1' and os.environ.get('ACTION314_PRIVATE_DOWNLOAD', '1') == '1'
+PRIVATE = os.environ.get('ACTION314_ISOLATED', '1') == '1' and os.environ.get('ACTION314_PRIVATE_DOWNLOAD', '0') == '1'
 _DEFAULT_CACHE = '/tmp/action314_models' if PRIVATE else '/dev/shm/action314_models'  # v50i: private per-instance copy
 HERE = Path(__file__).resolve().parent
 _VERIFIED = {}

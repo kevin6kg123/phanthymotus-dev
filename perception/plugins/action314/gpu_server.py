@@ -2,7 +2,8 @@
 
 Default (ACTION314_ISOLATED=1): every instance is fully independent. Its server directory is container-private (/tmp),
 and the instance runs its own server thread, its own CUDA context and its own TensorRT engines, and serves only itself.
-Model files are downloaded by each instance into its own container (model_store). Within one process the extra
+The read-only model files are downloaded once per host (model_store download cache); each instance fetches them
+before taking the start-up lock. Within one process the extra
 engines (skeleton, X3D, image-text) run one at a time and reuse one activation buffer of that process. The only
 host-level object is an empty start-up lock file that makes instances load their engines one after another
 (to avoid a memory spike); no model, engine, memory or result is shared between instances.
@@ -326,6 +327,13 @@ def start_or_join(models, tag, on_ready, on_error, status=None):
             except Exception as e: status('stale cleanup failed: %s' % str(e)[:120])
             try: os.chmod(d / '.lock', 0o666)
             except OSError: pass
+            if ISOLATED:  # v50j: download engine files before the start-up lock (the lock then only covers loading)
+                t_p = time.time()
+                for _n, _go, _gp in models:
+                    if _n in DEFER_FETCH: continue
+                    try: _gp()
+                    except Exception as e: status('prefetch %s failed: %s' % (_n, str(e)[:120]))
+                status('engine files ready in %.1fs (before the start-up lock)' % (time.time() - t_p))
             while True:
                 if sock.exists():
                     try:

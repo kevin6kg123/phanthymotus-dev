@@ -1,16 +1,15 @@
-"""GPU server for action314 (pose + classifiers on TensorRT).
+"""GPU server for action314 (pose + classifiers on TensorRT), one per evaluator instance.
 
-v44: ISOLATED by default - the server directory is container-private (/tmp), so every instance runs its own server,
-CUDA context and engines and serves only itself; only the read-only model files are downloaded once per host
-(model_store). The text below describes the legacy host-shared mode (ACTION314_ISOLATED=0).
+Default (ACTION314_ISOLATED=1): every instance is fully independent. Its server directory is container-private (/tmp),
+and the instance runs its own server thread, its own CUDA context and its own TensorRT engines, and serves only itself.
+Model files are downloaded by each instance into its own container (model_store). Within one process the extra
+engines (skeleton, X3D, image-text) run one at a time and reuse one activation buffer of that process. The only
+host-level object is an empty start-up lock file that makes instances load their engines one after another
+(to avoid a memory spike); no model, engine, memory or result is shared between instances.
 
+ACTION314_ISOLATED=0 keeps an old host-shared mode for local experiments only; it is not used for evaluation.
 
-All evaluator instances on a Jetson share the host /dev/shm (--ipc=host). The first instance to take the flock
-loads (or builds) one FP16 TensorRT engine per model and serves them on a Unix socket under /dev/shm; every
-instance, the owner included, is a client. One CUDA context and one copy of each engine per host instead of
-one per instance, so the 8 GB Orin is not exhausted and inference really runs on the GPU.
-
-Wire protocol (little endian)
+Wire protocol (little endian, in-process / container-private socket)
   pose request : b'P' + u32 n + n*416*416*3 uint8 (RGB letterboxed)          -> (n, 56, A)
   model request: b'M' + u8 idx + u32 nbytes + float32 payload (engine shape)  -> (1, rows, cols)
   response     : b'O' + u32 d0 + u32 d1 + u32 d2 + float16 data | b'E' + u32 len + utf8

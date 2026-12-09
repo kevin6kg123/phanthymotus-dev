@@ -1,10 +1,10 @@
-"""Action314 inference runtime (v13): YOLO11m-pose on a host-shared GPU TensorRT server + ST-GCN++ classifiers.
+"""Action314 inference runtime: YOLO11m-pose + skeleton classifiers + image branch, all on this instance's own GPU server.
 
-Pose: every instance sends letterboxed frames to one TensorRT engine per host (gpu_server.py). The engine is
-shipped for the official TensorRT build (trt/<TensorRT version>/*.plan on the model mirror); if it does not deserialize on the
-host it is rebuilt once. Until the server answers (a few seconds at start-up), a small YOLO11n CPU model keeps
-the instance responsive; `wait_gpu()` lets the warm-up call block until the GPU path is live.
-Classifiers run as static TensorRT engines on the same server (ONNX Runtime CPU only if the server is down).
+Pose: the instance sends letterboxed frames to its own TensorRT engine (gpu_server.py, one server per instance). The
+engine is shipped for the official TensorRT build (trt/<TensorRT version>/*.plan on the model mirror); if it does
+not deserialize on the host it is rebuilt once. Until the GPU path is ready (a few seconds at start-up), a small
+YOLO11n CPU model keeps the instance responsive; `wait_gpu()` lets the warm-up call block until the GPU path is live.
+Classifiers run as static TensorRT engines on the same per-instance server (ONNX Runtime CPU only if it is down).
 """
 import hashlib, json, logging, math, os, threading, time
 from pathlib import Path
@@ -162,6 +162,17 @@ class MP4Recognizer:
         if self.none_index is not None: prob[self.none_index] = 0.0
         return prob / max(prob.sum(), 1e-12)
 
+    def _rgb2_head(self, feat, name):
+        """v50g: image-text head on the CPU (tiny: 512->1024 projection, frame mean, 126-way cosine head)."""
+        h = getattr(self, '_h2', None)
+        if h is None:
+            d = np.load(model_store.ensure_files([name], self._status) / name)
+            h = self._h2 = {k: d[k].astype(np.float64) for k in d.files}
+        e = feat.reshape(-1, h['pw'].shape[1]) @ h['pw'].T + h['pb']
+        e /= np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-12)
+        f = e.mean(0); f /= max(float(np.linalg.norm(f)), 1e-12)
+        return float(h['sc']) * (h['w'] @ f) + h['b']
+
     def rgb_probs(self, poses, frames):
         g = self.gpu
         if not (frames and self.has_rgb and g is not None): return None
@@ -176,7 +187,9 @@ class MP4Recognizer:
             r2 = self.config.get('rgb2')
             if r2 and os.environ.get('ACTION314_RGB2', '1') == '1':
                 try:
-                    z2 = rc.model(len(self.config['classifiers']) + 1, self.rgb_clip(poses, frames, r2))[0].astype(np.float64) / r2.get('temperature', 2.0)
+                    z2 = rc.model(len(self.config['classifiers']) + 1, self.rgb_clip(poses, frames, r2))[0].astype(np.float64)
+                    if r2.get('head'): z2 = self._rgb2_head(z2, r2['head'])
+                    z2 = z2 / r2.get('temperature', 2.0)
                     if self.none_index is not None: z2[self.none_index] = -1e9
                     z2 -= z2.max(); p2 = np.exp(z2); p2 /= p2.sum();
                     mx = np.full(pr.shape, float(r2.get('mix', 0.3)))

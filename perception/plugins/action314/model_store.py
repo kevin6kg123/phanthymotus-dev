@@ -1,9 +1,10 @@
-"""Locate the hash-pinned action314 models (v13: models are NOT stored in git).
+"""Locate the hash-pinned action314 models (models are NOT stored in git).
 
 Every file listed in asset.json (ONNX models, runtime.json, TensorRT engines per TensorRT version) is fetched
-from the first reachable base URL (default: the internal JuiceFS HTTP mirror), verified by SHA256 and kept in a
-host-shared cache under /dev/shm so that the ten instances on one Jetson download once (flock).
-ACTION314_MODEL_DIR may point at a pre-provisioned directory; ACTION314_MODEL_URLS overrides the base URLs.
+from the first reachable base URL (default: the internal JuiceFS HTTP mirror) and verified by SHA256.
+Default (isolated): each instance downloads into its own container-private cache (/tmp/action314_models); nothing
+is shared between instances. ACTION314_MODEL_DIR may point at a pre-provisioned directory;
+ACTION314_MODEL_URLS overrides the base URLs.
 """
 import fcntl, hashlib, json, logging, os, threading, time, urllib.request
 from pathlib import Path

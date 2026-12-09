@@ -67,7 +67,7 @@ class MP4Recognizer:
 
     def _join_gpu(self):
         c = self.config
-        names = [c['pose_model']] + [x['file'] for x in c['classifiers']] + ([c['rgb']['file']] if c.get('rgb') and self.has_rgb else []) + ([c['rgb2']['file']] if c.get('rgb') and c.get('rgb2') else [])
+        names = [c['pose_model']] + [x['file'] for x in c['classifiers']] + ([c['rgb']['file']] if c.get('rgb') and self.has_rgb and c['rgb'].get('x3d', True) else []) + ([c['rgb2']['file']] if c.get('rgb') and c.get('rgb2') else [])
         tag = hashlib.sha256(''.join(c['model_sha256'][n] for n in names).encode()).hexdigest()[:12]
         listed = model_store.spec()['files']
         try:
@@ -169,7 +169,14 @@ class MP4Recognizer:
             rc = getattr(self, '_rgb_client', None)
             if rc is None or getattr(self, '_rgb_client_of', None) is not g:
                 rc = gpu_server.Client(g.sock_path, timeout=getattr(g, 'timeout', 10.0)); self._rgb_client = rc; self._rgb_client_of = g
-            r = self.config['rgb']; clip = self.rgb_clip(poses, frames)
+            r = self.config['rgb']
+            if not r.get('x3d', True):  # v50d: image branch = distilled image-text student only (engine index right after the skeleton models)
+                r2 = self.config['rgb2']
+                z2 = rc.model(len(self.config['classifiers']), self.rgb_clip(poses, frames, r2))[0].astype(np.float64) / r2.get('temperature', 2.0)
+                if self.none_index is not None: z2[self.none_index] = -1e9
+                z2 -= z2.max(); p2 = np.exp(z2); p2 /= p2.sum(); self.counters['gpu_rgb2'] = self.counters.get('gpu_rgb2', 0) + 1
+                return p2
+            clip = self.rgb_clip(poses, frames)
             z = rc.model(len(self.config['classifiers']), clip)[0].astype(np.float64) / r.get('temperature', 1.0)
             if self.none_index is not None: z[self.none_index] = -1e9
             z -= z.max(); pr = np.exp(z); pr /= pr.sum(); self.counters['gpu_rgb'] = self.counters.get('gpu_rgb', 0) + 1

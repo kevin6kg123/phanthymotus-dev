@@ -22,6 +22,7 @@ MIN_POSES = int(os.environ.get('ACTION314_MIN_POSES', '4'))
 # after the stream goes idle (end of the clip), from all observed poses.
 EMIT_IDLE_S = float(os.environ.get('ACTION314_EMIT_IDLE', '0.38'))
 GPU_WAIT_S = float(os.environ.get('ACTION314_GPU_WAIT', '300'))
+START_BUDGET_S = float(os.environ.get('ACTION314_START_BUDGET', '75'))  # v50h: evaluator read timeout on start is 120 s
 # A pause right after the first frames of a case is a delivery hiccup, not the end of the clip (official clips
 # have >= 16 frames). Few raw frames -> require a longer silence before deciding.
 RGB_KEEP = int(os.environ.get('ACTION314_RGB_KEEP', '48'))
@@ -154,7 +155,8 @@ class PosePerceptionPlugin:
                 if not self._gpu_waited:
                     self._gpu_waited = True
                     try:
-                        m = self._model(wait=GPU_WAIT_S); t = time.time(); ok = m.wait_gpu(GPU_WAIT_S)
+                        t0 = time.time(); m = self._model(wait=min(GPU_WAIT_S, START_BUDGET_S)); t = time.time()
+                        ok = m.wait_gpu(max(0.0, min(GPU_WAIT_S, START_BUDGET_S - (t - t0))))
                         log.info('[action314] start: GPU %s after %.1fs wait (device=%s)', 'ready' if ok else 'NOT ready', time.time() - t, m.device)
                     except Exception:
                         log.exception('[action314] GPU wait failed')
